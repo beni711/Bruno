@@ -530,30 +530,6 @@ h3 {
   padding: 20px 22px 22px;
 }
 
-.instruction-grid {
-  display: grid;
-  grid-template-columns: repeat(2, 1fr);
-  gap: 9px;
-  margin-bottom: 18px;
-}
-
-.instruction-chip {
-  padding: 11px 12px;
-  border-radius: 13px;
-  color: var(--green);
-  background: var(--mint);
-  font-size: 0.8rem;
-  font-weight: 750;
-}
-
-.instruction-chip span {
-  display: block;
-  margin-top: 2px;
-  color: var(--muted);
-  font-size: 0.72rem;
-  font-weight: 600;
-}
-
 .phase-head {
   margin-bottom: 14px;
 }

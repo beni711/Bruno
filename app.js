@@ -16,9 +16,9 @@ import {
   validateBids,
   validateTricks,
   winnersForGame,
-} from "./game-core.js?v=1.9.0";
+} from "./game-core.js?v=1.9.1";
 
-import { renderStatistics } from "./statistics-view.js?v=1.9.0";
+import { renderStatistics } from "./statistics-view.js?v=1.9.1";
 
 const STORAGE_KEY = "bruno.game.v1";
 const SETUP_KEY = "bruno.setup.v1";
@@ -1422,9 +1422,6 @@ function renderGame() {
   const copy = phaseCopy(round);
   const progress = ((game.currentRoundIndex + (round.phase === "result" ? 1 : 0)) / game.rounds.length) * 100;
   const direction = game.currentRoundIndex < Math.floor(game.rounds.length / 2) ? "Aufwärts" : game.currentRoundIndex === Math.floor(game.rounds.length / 2) ? "Höchste Runde" : "Abwärts";
-  const dealer = game.players[round.dealerIndex];
-  const firstBidder = game.players[(round.dealerIndex + 1) % game.players.length];
-  const trumpText = round.cards === 1 ? "Aufdeckkarte verdeckt" : "Trumpfkarte aufdecken";
 
   app.innerHTML = `
     ${brandMarkup(true)}
@@ -1447,10 +1444,6 @@ function renderGame() {
           </div>
         </div>
         <div class="round-body">
-          <div class="instruction-grid">
-            <div class="instruction-chip">${trumpText}<span>${round.cards === 1 ? "nicht aufdecken" : "Farbe gilt als Trumpf"}</span></div>
-            <div class="instruction-chip">Mischt: ${escapeHtml(dealer.name)}<span>${escapeHtml(firstBidder.name)} beginnt die Ansage</span></div>
-          </div>
           ${round.phase === "bidding"
             ? renderInlineBidPanel(round)
             : round.phase === "playing" && trickWizard?.gameId === game.gameId && trickWizard?.roundIndex === game.currentRoundIndex

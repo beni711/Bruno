@@ -86,9 +86,9 @@ test("Nach der Spielerauswahl werden nur mögliche höchste Kartenrunden angebot
 });
 
 test("Versionierte App-Dateien verhindern gemischte alte und neue Spielplanlogik", () => {
-  assert.match(appSource, /from "\.\/game-core\.js\?v=1\.9\.0"/);
-  assert.match(html, /styles\.css\?v=1\.9\.0/);
-  assert.match(html, /app\.js\?v=1\.9\.0/);
+  assert.match(appSource, /from "\.\/game-core\.js\?v=1\.9\.1"/);
+  assert.match(html, /styles\.css\?v=1\.9\.1/);
+  assert.match(html, /app\.js\?v=1\.9\.1/);
 });
 
 test("Alle Statistik-Module sind in derselben Offline-Version verfügbar", async () => {

@@ -1,5 +1,5 @@
-import { penaltyPointsForRound } from "./game-core.js?v=1.9.0";
-import { gameStatistics, aggregateStatistics } from "./statistics.js?v=1.9.0";
+import { penaltyPointsForRound } from "./game-core.js?v=1.9.1";
+import { gameStatistics, aggregateStatistics } from "./statistics.js?v=1.9.1";
 
 const COLORS = ["#173a33", "#ad6615", "#4d65a8", "#a63d3d", "#79518f", "#007b83", "#7a7227", "#b34574", "#506b47", "#755845"];
 const escape = (value) => String(value).replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;").replaceAll('"', "&quot;").replaceAll("'", "&#039;");

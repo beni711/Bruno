@@ -1,12 +1,12 @@
-const CACHE_NAME = "bruno-v32";
+const CACHE_NAME = "bruno-v33";
 const APP_FILES = [
   "./",
   "./index.html",
-  "./styles.css?v=1.9.0",
-  "./app.js?v=1.9.0",
-  "./game-core.js?v=1.9.0",
-  "./statistics.js?v=1.9.0",
-  "./statistics-view.js?v=1.9.0",
+  "./styles.css?v=1.9.1",
+  "./app.js?v=1.9.1",
+  "./game-core.js?v=1.9.1",
+  "./statistics.js?v=1.9.1",
+  "./statistics-view.js?v=1.9.1",
   "./manifest.webmanifest",
   "./favicon.svg",
   "./icon-192.png",

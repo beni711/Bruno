@@ -3,7 +3,7 @@ import {
   roundPoints,
   validateBids,
   validateTricks,
-} from "./game-core.js?v=1.9.0";
+} from "./game-core.js?v=1.9.1";
 
 function profileIdFor(player) {
   return player.profileId || `name:${String(player.name).trim().toLocaleLowerCase("de-DE")}`;

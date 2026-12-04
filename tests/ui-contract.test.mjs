@@ -59,13 +59,13 @@ test("Die Auswertung steht dauerhaft in der Rundenseite und öffnet kein Popup",
   assert.match(appSource, /trickWizard\.step = Math\.min\(step \+ 1, order\.length - 1\);\s*render\(\)/);
 });
 
-test("Der erste Ansager wird bei einem lokalen Rundenstart dreimal vorgelesen", () => {
-  assert.match(appSource, /function announceCurrentBidder\(\)/);
+test("Der Mischer wird bei einem lokalen Rundenstart dreimal vorgelesen", () => {
+  assert.match(appSource, /function announceCurrentDealer\(\)/);
   assert.match(appSource, /\[spokenName, spokenName, spokenName\]\.join\("\. "\)/);
   assert.match(appSource, /=== "kevin" \? "Migräne" : cleaned/);
   assert.match(appSource, /utterance\.lang = "de-DE"/);
   assert.match(appSource, /window\.speechSynthesis\.speak\(utterance\)/);
-  assert.equal(appSource.match(/announceCurrentBidder\(\);/g)?.length, 3);
+  assert.equal(appSource.match(/announceCurrentDealer\(\);/g)?.length, 3);
 });
 
 test("Nach der Spielerauswahl werden nur mögliche höchste Kartenrunden angeboten", () => {
@@ -86,7 +86,20 @@ test("Nach der Spielerauswahl werden nur mögliche höchste Kartenrunden angebot
 });
 
 test("Versionierte App-Dateien verhindern gemischte alte und neue Spielplanlogik", () => {
-  assert.match(appSource, /from "\.\/game-core\.js\?v=1\.8\.1"/);
-  assert.match(html, /styles\.css\?v=1\.8\.1/);
-  assert.match(html, /app\.js\?v=1\.8\.1/);
+  assert.match(appSource, /from "\.\/game-core\.js\?v=1\.9\.0"/);
+  assert.match(html, /styles\.css\?v=1\.9\.0/);
+  assert.match(html, /app\.js\?v=1\.9\.0/);
+});
+
+test("Alle Statistik-Module sind in derselben Offline-Version verfügbar", async () => {
+  const manifest = JSON.parse(await readFile(new URL("../package.json", import.meta.url), "utf8"));
+  const worker = await readFile(new URL("../sw.js", import.meta.url), "utf8");
+  const sources = await Promise.all(["app.js", "statistics.js", "statistics-view.js"].map((name) => readFile(new URL(`../${name}`, import.meta.url), "utf8")));
+  for (const source of sources) {
+    for (const match of source.matchAll(/from "(\.\/[^\"]+\.js\?v=([^\"]+))"/g)) {
+      assert.equal(match[2], manifest.version, `${match[1]} muss dieselbe App-Version verwenden.`);
+      assert.ok(worker.includes(`"${match[1]}"`), `${match[1]} fehlt im Offline-Cache.`);
+      await readFile(new URL(`../${match[1].split("?")[0]}`, import.meta.url), "utf8");
+    }
+  }
 });

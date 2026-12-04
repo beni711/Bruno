@@ -16,11 +16,15 @@ import {
   validateBids,
   validateTricks,
   winnersForGame,
-} from "./game-core.js?v=1.8.1";
+} from "./game-core.js?v=1.9.0";
+
+import { renderStatistics } from "./statistics-view.js?v=1.9.0";
 
 const STORAGE_KEY = "bruno.game.v1";
 const SETUP_KEY = "bruno.setup.v1";
 const ARCHIVE_KEY = "bruno.archive.v1";
+const DELETED_GAMES_KEY = "bruno.deleted-games.v1";
+const CLEARED_GAME_KEY = "bruno.cleared-at.v1";
 const ACCESS_SESSION_KEY = "bruno.access.unlocked.v1";
 const DEVICE_ID_KEY = "bruno.device.v1";
 const ACCESS_CODE_DIGEST = "3313fb138656f2af91ece4899d6543823b6eeabe8f363fcea0542b777190bb07";
@@ -69,6 +73,7 @@ const importFile = document.querySelector("#import-file");
 const toast = document.querySelector("#toast");
 const bidConfirmation = document.querySelector("#bid-confirmation");
 
+let deletedGames = loadDeletedGames();
 let game = loadSavedGame();
 let archivedGames = loadArchive();
 const savedSetup = loadSetupState();
@@ -78,16 +83,19 @@ let setupMaxCards = savedSetup.maxCards;
 let bidWizard = null;
 let trickWizard = null;
 let editDraft = null;
+let statsTab = "game";
+let statsGameId = null;
+let statsPlayerId = null;
 let toastTimer = null;
 let bidConfirmationTimer = null;
-let activeBidderAnnouncement = null;
+let activeRoundAnnouncement = null;
 let accessError = "";
 let appUnlocked = readSessionUnlock();
 const deviceId = readDeviceId();
 let onlineStatus = "connecting";
 let onlineReady = false;
 let onlineRevision = 0;
-let onlineGameClearedAt = 0;
+let onlineGameClearedAt = Number(localStorage.getItem(CLEARED_GAME_KEY)) || 0;
 let onlinePollTimer = null;
 let onlineWriteTimer = null;
 let onlineWriteInFlight = false;
@@ -165,6 +173,7 @@ function remoteSessionPayload(revision) {
     game: game ? structuredClone(game) : null,
     setup: remoteSetupSnapshot(),
     archivedGames: structuredClone(archivedGames),
+    deletedGames: structuredClone(deletedGames),
   };
 }
 
@@ -173,22 +182,85 @@ function gameTimestamp(savedGame) {
   return Number.isFinite(value) ? value : 0;
 }
 
+function mergeDeletedGames(first = [], second = []) {
+  const merged = new Map();
+  for (const entry of [...(Array.isArray(first) ? first : []), ...(Array.isArray(second) ? second : [])]) {
+    if (typeof entry?.gameId !== "string" || !entry.gameId || !Number.isFinite(entry.deletedAt) || entry.deletedAt <= 0) continue;
+    merged.set(entry.gameId, Math.max(merged.get(entry.gameId) || 0, entry.deletedAt));
+  }
+  return [...merged].map(([gameId, deletedAt]) => ({ gameId, deletedAt }));
+}
+
+function loadDeletedGames() {
+  try {
+    return mergeDeletedGames(JSON.parse(localStorage.getItem(DELETED_GAMES_KEY) || "[]"));
+  } catch {
+    return [];
+  }
+}
+
+function gameWasDeleted(savedGame) {
+  return Boolean(savedGame && deletedGames.some((entry) => entry.gameId === savedGame.gameId));
+}
+
+function archiveEntryIsValid(entry) {
+  return isGameShapeValid(entry) && ["finished", "abandoned"].includes(entry.status) && !gameWasDeleted(entry);
+}
+
+function archiveDate(entry) {
+  return String(entry.finishedAt ?? entry.abandonedAt ?? entry.updatedAt ?? "");
+}
+
+function mergeRemoteCollections(snapshot) {
+  let currentWasDeleted = false;
+  deletedGames = mergeDeletedGames(deletedGames, snapshot?.deletedGames);
+  localStorage.setItem(DELETED_GAMES_KEY, JSON.stringify(deletedGames));
+  if (gameWasDeleted(game)) {
+    currentWasDeleted = true;
+    const removedId = game.gameId;
+    game = null;
+    bidWizard = null;
+    trickWizard = null;
+    clearBidConfirmation();
+    localStorage.removeItem(STORAGE_KEY);
+    localStorage.removeItem(LEGACY_STORAGE_KEYS.game);
+    onlineGameClearedAt = Math.max(onlineGameClearedAt, deletedGames.find((entry) => entry.gameId === removedId).deletedAt);
+    localStorage.setItem(CLEARED_GAME_KEY, String(onlineGameClearedAt));
+  }
+  archivedGames = mergeGameArchives(archivedGames, Array.isArray(snapshot?.archivedGames) ? snapshot.archivedGames : []);
+  localStorage.setItem(ARCHIVE_KEY, JSON.stringify(archivedGames));
+  return currentWasDeleted;
+}
+
+function renderAfterRemoteGameChange() {
+  clearBidConfirmation();
+  bidWizard = null;
+  trickWizard = null;
+  editDraft = null;
+  closeDialog(editDialog);
+  render();
+  if (statsDialog.open) renderStatsDialog();
+}
+
 function mergeGameArchives(first, second) {
   const merged = new Map();
   for (const entry of [...first, ...second]) {
     const migrated = migrateGameRoster(entry);
-    if (!isGameShapeValid(migrated) || migrated.status !== "finished") continue;
+    if (!archiveEntryIsValid(migrated)) continue;
     const existing = merged.get(migrated.gameId);
     if (!existing || String(migrated.updatedAt ?? migrated.finishedAt ?? "") >= String(existing.updatedAt ?? existing.finishedAt ?? "")) {
       merged.set(migrated.gameId, migrated);
     }
   }
-  return [...merged.values()].sort((a, b) => String(b.finishedAt ?? b.updatedAt).localeCompare(String(a.finishedAt ?? a.updatedAt)));
+  return [...merged.values()].sort((a, b) => archiveDate(b).localeCompare(archiveDate(a)));
 }
 
 function saveRemoteStateLocally(snapshot) {
+  mergeRemoteCollections(snapshot);
+  bidWizard = null;
+  trickWizard = null;
   const remoteGame = migrateGameRoster(snapshot?.game);
-  const remoteGameValid = remoteGame && isGameShapeValid(remoteGame);
+  const remoteGameValid = remoteGame && isGameShapeValid(remoteGame) && !gameWasDeleted(remoteGame) && remoteGame.status !== "abandoned";
   if (remoteGameValid) {
     game = remoteGame;
     localStorage.setItem(STORAGE_KEY, JSON.stringify(game));
@@ -196,7 +268,8 @@ function saveRemoteStateLocally(snapshot) {
     game = null;
     localStorage.removeItem(STORAGE_KEY);
   }
-  onlineGameClearedAt = Number(snapshot?.clearedAt) || 0;
+  onlineGameClearedAt = Math.max(onlineGameClearedAt, Number(snapshot?.clearedAt) || 0);
+  localStorage.setItem(CLEARED_GAME_KEY, String(onlineGameClearedAt));
 
   if (snapshot?.setup && Array.isArray(snapshot.setup.players)) {
     setupPlayers = normalizeSetupPlayers(snapshot.setup.players);
@@ -206,19 +279,18 @@ function saveRemoteStateLocally(snapshot) {
     localStorage.setItem(SETUP_KEY, JSON.stringify(remoteSetupSnapshot()));
   }
 
-  archivedGames = mergeGameArchives(archivedGames, Array.isArray(snapshot?.archivedGames) ? snapshot.archivedGames : []);
-  localStorage.setItem(ARCHIVE_KEY, JSON.stringify(archivedGames));
   if (game?.status === "finished") archiveCompletedGame(game);
 }
 
-async function fetchOnlineSession() {
+async function fetchOnlineSession(withEtag = false) {
   const response = await fetch(ONLINE_SESSION_URL, {
     method: "GET",
     cache: "no-store",
-    headers: { Accept: "application/json" },
+    headers: { Accept: "application/json", ...(withEtag ? { "X-Firebase-ETag": "true" } : {}) },
   });
   if (!response.ok) throw new Error(`Online-Sitzung nicht erreichbar (${response.status}).`);
-  return response.json();
+  const snapshot = await response.json();
+  return withEtag ? { snapshot, etag: response.headers.get("ETag") } : snapshot;
 }
 
 async function writeOnlineSession() {
@@ -230,21 +302,51 @@ async function writeOnlineSession() {
   onlineWriteInFlight = true;
   onlineWriteQueued = false;
   setOnlineStatus("saving");
-  const revision = Math.max(Date.now(), onlineRevision + 1);
+  let remoteChangedCurrent = false;
   try {
-    const response = await fetch(ONLINE_SESSION_URL, {
-      method: "PUT",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify(remoteSessionPayload(revision)),
-    });
-    if (!response.ok) throw new Error(`Online-Speicherung fehlgeschlagen (${response.status}).`);
-    onlineRevision = revision;
-    setOnlineStatus("saved");
+    // Read before every conditional write so a concurrent deletion cannot be overwritten.
+    for (let attempt = 0; attempt < 3; attempt += 1) {
+      const { snapshot, etag } = await fetchOnlineSession(true);
+      if (!etag) throw new Error("Online-Speicherung ohne Versionsprüfung nicht möglich.");
+      if (snapshot?.version === ONLINE_SESSION_VERSION) {
+        remoteChangedCurrent = mergeRemoteCollections(snapshot) || remoteChangedCurrent;
+        const remoteGame = migrateGameRoster(snapshot.game);
+        if (remoteGame && isGameShapeValid(remoteGame) && !gameWasDeleted(remoteGame)
+          && remoteGame.status !== "abandoned" && gameTimestamp(remoteGame) > Math.max(gameTimestamp(game), onlineGameClearedAt)) {
+          game = remoteGame;
+          remoteChangedCurrent = true;
+          localStorage.setItem(STORAGE_KEY, JSON.stringify(game));
+        } else if (!remoteGame && Number(snapshot.clearedAt) > Math.max(gameTimestamp(game), onlineGameClearedAt)) {
+          game = null;
+          remoteChangedCurrent = true;
+          localStorage.removeItem(STORAGE_KEY);
+          onlineGameClearedAt = Number(snapshot.clearedAt);
+          localStorage.setItem(CLEARED_GAME_KEY, String(onlineGameClearedAt));
+        }
+      }
+      if (remoteChangedCurrent) {
+        renderAfterRemoteGameChange();
+        remoteChangedCurrent = false;
+      }
+      const revision = Math.max(Date.now(), onlineRevision + 1, (Number(snapshot?.updatedAt) || 0) + 1);
+      const response = await fetch(ONLINE_SESSION_URL, {
+        method: "PUT",
+        headers: { "Content-Type": "application/json", "if-match": etag },
+        body: JSON.stringify(remoteSessionPayload(revision)),
+      });
+      if (response.status === 412) continue;
+      if (!response.ok) throw new Error(`Online-Speicherung fehlgeschlagen (${response.status}).`);
+      onlineRevision = revision;
+      setOnlineStatus("saved");
+      return;
+    }
+    throw new Error("Online-Spielstand wurde gleichzeitig geändert.");
   } catch {
     setOnlineStatus("offline");
     onlineWriteQueued = true;
   } finally {
     onlineWriteInFlight = false;
+    if (remoteChangedCurrent) renderAfterRemoteGameChange();
     if (onlineWriteQueued) {
       onlineWriteQueued = false;
       window.setTimeout(() => writeOnlineSession(), onlineStatus === "offline" ? 10000 : 1200);
@@ -269,6 +371,8 @@ async function refreshOnlineSession() {
     const snapshot = await fetchOnlineSession();
     if (onlineDialogsAreOpen()) return;
     const revision = Number(snapshot?.updatedAt) || 0;
+    const deletedCurrent = snapshot?.version === ONLINE_SESSION_VERSION && mergeRemoteCollections(snapshot);
+    if (deletedCurrent) renderAfterRemoteGameChange();
     if (!snapshot || snapshot.version !== ONLINE_SESSION_VERSION || revision <= onlineRevision) {
       setOnlineStatus("saved");
       return;
@@ -277,13 +381,18 @@ async function refreshOnlineSession() {
     const localGameTime = gameTimestamp(game);
     const remoteClearedAt = Number(snapshot?.clearedAt) || 0;
     const remoteExplicitlyCleared = !snapshot.game && remoteClearedAt > localGameTime;
-    if (game && ((!snapshot.game && !remoteExplicitlyCleared) || localGameTime > remoteGameTime)) {
+    if (snapshot.game && (gameWasDeleted(snapshot.game) || remoteGameTime <= onlineGameClearedAt)) {
+      queueOnlineSync(0);
+      return;
+    }
+    if (game && !remoteExplicitlyCleared && ((!snapshot.game) || localGameTime > remoteGameTime)) {
       queueOnlineSync(0);
       return;
     }
     onlineRevision = revision;
     saveRemoteStateLocally(snapshot);
     render();
+    if (statsDialog.open) renderStatsDialog();
     setOnlineStatus("saved");
     showToast("Online-Spielstand wurde aktualisiert.");
   } catch {
@@ -325,22 +434,19 @@ async function initializeOnlineSession() {
       }
       const revision = Number(snapshot?.updatedAt) || 0;
       if (snapshot?.version === ONLINE_SESSION_VERSION) {
+        mergeRemoteCollections(snapshot);
         const remoteGame = migrateGameRoster(snapshot.game);
         const remoteGameTime = gameTimestamp(remoteGame);
         const localGameTime = gameTimestamp(game);
         const remoteWasClearedLater = !remoteGame && (Number(snapshot.clearedAt) || 0) > localGameTime;
-        if ((remoteGame && isGameShapeValid(remoteGame) && remoteGameTime >= localGameTime) || remoteWasClearedLater || (!game && !remoteGame)) {
+        if ((remoteGame && !gameWasDeleted(remoteGame) && isGameShapeValid(remoteGame) && remoteGameTime >= Math.max(localGameTime, onlineGameClearedAt)) || remoteWasClearedLater || (!game && !remoteGame)) {
           saveRemoteStateLocally(snapshot);
-        } else {
-          archivedGames = mergeGameArchives(archivedGames, Array.isArray(snapshot.archivedGames) ? snapshot.archivedGames : []);
-          localStorage.setItem(ARCHIVE_KEY, JSON.stringify(archivedGames));
         }
         onlineRevision = revision;
       }
       onlineReady = true;
       await writeOnlineSession();
       render();
-      setOnlineStatus("saved");
     } catch {
       onlineReady = true;
       setOnlineStatus("offline");
@@ -377,8 +483,8 @@ function loadArchive() {
     const parsed = JSON.parse(raw);
     const migrated = Array.isArray(parsed) ? parsed.map(migrateGameRoster) : [];
     const archive = migrated
-      .filter((entry) => isGameShapeValid(entry) && entry.status === "finished")
-      .sort((a, b) => String(b.finishedAt ?? b.updatedAt).localeCompare(String(a.finishedAt ?? a.updatedAt)));
+      .filter(archiveEntryIsValid)
+      .sort((a, b) => archiveDate(b).localeCompare(archiveDate(a)));
     localStorage.setItem(ARCHIVE_KEY, JSON.stringify(archive));
     return archive;
   } catch {
@@ -453,14 +559,28 @@ function effectiveSetupMaxCards(playerCount = setupPlayers.length) {
 }
 
 function archiveCompletedGame(completedGame) {
-  if (!completedGame || completedGame.status !== "finished") return;
+  if (!completedGame || !["finished", "abandoned"].includes(completedGame.status) || gameWasDeleted(completedGame)) return;
   const snapshot = structuredClone(completedGame);
-  snapshot.finishedAt ??= new Date().toISOString();
+  if (snapshot.status === "finished") snapshot.finishedAt ??= new Date().toISOString();
+  else snapshot.abandonedAt ??= new Date().toISOString();
   const existingIndex = archivedGames.findIndex((entry) => entry.gameId === snapshot.gameId);
   if (existingIndex === -1) archivedGames.push(snapshot);
   else archivedGames[existingIndex] = snapshot;
-  archivedGames.sort((a, b) => String(b.finishedAt ?? b.updatedAt).localeCompare(String(a.finishedAt ?? a.updatedAt)));
+  archivedGames.sort((a, b) => archiveDate(b).localeCompare(archiveDate(a)));
   persistArchive();
+}
+
+function archiveCurrentBeforeReplacement(incomingGameId = null) {
+  if (!game || game.gameId === incomingGameId || gameWasDeleted(game)) return;
+  if (game.status === "active") {
+    const snapshot = structuredClone(game);
+    snapshot.status = "abandoned";
+    snapshot.abandonedAt = new Date().toISOString();
+    snapshot.updatedAt = snapshot.abandonedAt;
+    archiveCompletedGame(snapshot);
+  } else {
+    archiveCompletedGame(game);
+  }
 }
 
 function loadSavedGame() {
@@ -468,6 +588,11 @@ function loadSavedGame() {
     const raw = localStorage.getItem(STORAGE_KEY) ?? localStorage.getItem(LEGACY_STORAGE_KEYS.game);
     if (!raw) return null;
     const parsed = migrateGameRoster(JSON.parse(raw));
+    if (gameWasDeleted(parsed) || parsed?.status === "abandoned") {
+      localStorage.removeItem(STORAGE_KEY);
+      localStorage.removeItem(LEGACY_STORAGE_KEYS.game);
+      return null;
+    }
     if (isGameShapeValid(parsed) && !Number.isInteger(parsed.startingDealerIndex)) {
       parsed.startingDealerIndex = parsed.rounds[0]?.dealerIndex ?? 0;
     }
@@ -509,8 +634,9 @@ function persistSetup() {
 }
 
 function persistGame() {
-  if (!game) return;
+  if (!game || gameWasDeleted(game)) return;
   onlineGameClearedAt = 0;
+  localStorage.setItem(CLEARED_GAME_KEY, "0");
   game.updatedAt = new Date().toISOString();
   localStorage.setItem(STORAGE_KEY, JSON.stringify(game));
   queueOnlineSync();
@@ -518,7 +644,9 @@ function persistGame() {
 
 function removeSavedGame() {
   localStorage.removeItem(STORAGE_KEY);
+  localStorage.removeItem(LEGACY_STORAGE_KEYS.game);
   onlineGameClearedAt = Date.now();
+  localStorage.setItem(CLEARED_GAME_KEY, String(onlineGameClearedAt));
   queueOnlineSync();
 }
 
@@ -534,30 +662,29 @@ function biddingOrder(roundIndex) {
   return biddingOrderForRound(roundIndex, game.players.length, game.startingDealerIndex ?? 0);
 }
 
-function spokenBidderName(name) {
+function spokenPlayerName(name) {
   const cleaned = String(name ?? "").trim();
   return cleaned.toLocaleLowerCase("de-DE") === "kevin" ? "Migräne" : cleaned;
 }
 
-function announceCurrentBidder() {
+function announceCurrentDealer() {
   if (!game || game.status !== "active" || !window.speechSynthesis || typeof window.SpeechSynthesisUtterance !== "function") return;
-  const [firstBidderIndex] = biddingOrder(game.currentRoundIndex);
-  const firstBidder = game.players[firstBidderIndex];
-  if (!firstBidder) return;
+  const dealer = game.players[currentRound()?.dealerIndex];
+  if (!dealer) return;
 
-  const spokenName = spokenBidderName(firstBidder.name);
+  const spokenName = spokenPlayerName(dealer.name);
   const utterance = new window.SpeechSynthesisUtterance([spokenName, spokenName, spokenName].join(". "));
   utterance.lang = "de-DE";
   utterance.rate = 0.9;
   utterance.pitch = 1;
   utterance.volume = 1;
   utterance.onend = () => {
-    if (activeBidderAnnouncement === utterance) activeBidderAnnouncement = null;
+    if (activeRoundAnnouncement === utterance) activeRoundAnnouncement = null;
   };
   utterance.onerror = utterance.onend;
 
   window.speechSynthesis.cancel();
-  activeBidderAnnouncement = utterance;
+  activeRoundAnnouncement = utterance;
   window.speechSynthesis.speak(utterance);
 }
 
@@ -859,6 +986,7 @@ function renderScoreboard() {
         <tbody>${rows}</tbody>
       </table>
       <button class="secondary-button full-width details-button" type="button" data-action="open-details">Details</button>
+      <button class="primary-button full-width details-button" type="button" data-action="open-stats">Auswertungen</button>
     </section>`;
 }
 
@@ -1267,143 +1395,24 @@ function renderHistory() {
     </details>`;
 }
 
-function archiveStatistics() {
-  const byProfile = new Map(FIXED_PLAYERS.map((name) => [normalizedProfileId(name), {
-    profileId: normalizedProfileId(name),
-    name,
-    fixed: true,
-    games: 0,
-    wins: 0,
-    points: 0,
-    exactRounds: 0,
-    rounds: 0,
-    bestScore: null,
-  }]));
-
-  let totalRounds = 0;
-  for (const archivedGame of archivedGames) {
-    const scoreboard = scoreboardForGame(archivedGame);
-    const bestScore = Math.max(...scoreboard.map((entry) => entry.score));
-    totalRounds += archivedGame.rounds.length;
-    for (const entry of scoreboard) {
-      const player = archivedGame.players.find((candidate) => candidate.id === entry.id) ?? entry;
-      const profileId = player.profileId ?? normalizedProfileId(player.name);
-      if (!byProfile.has(profileId)) {
-        byProfile.set(profileId, {
-          profileId,
-          name: player.name,
-          fixed: profileId.startsWith("fixed:"),
-          games: 0,
-          wins: 0,
-          points: 0,
-          exactRounds: 0,
-          rounds: 0,
-          bestScore: null,
-        });
-      }
-      const stats = byProfile.get(profileId);
-      stats.games += 1;
-      stats.wins += entry.score === bestScore ? 1 : 0;
-      stats.points += entry.score;
-      stats.exactRounds += entry.exactRounds;
-      stats.rounds += archivedGame.rounds.length;
-      stats.bestScore = stats.bestScore === null ? entry.score : Math.max(stats.bestScore, entry.score);
-    }
+function renderStatsDialog(focusAction = null, focusValue = null) {
+  const focused = statsContent.contains(document.activeElement) ? document.activeElement : null;
+  const restoreAction = focusAction ?? focused?.dataset?.action;
+  const restoreValue = focusValue ?? focused?.dataset?.tab ?? focused?.dataset?.playerId ?? focused?.dataset?.gameId;
+  statsContent.innerHTML = renderStatistics({
+    game, archivedGames, tab: statsTab, archivedGameId: statsGameId, focusedPlayerId: statsPlayerId,
+  });
+  if (restoreAction) {
+    const target = [...statsContent.querySelectorAll("button[data-action]")].find((button) => button.dataset.action === restoreAction
+      && (restoreValue == null || [button.dataset.tab, button.dataset.playerId, button.dataset.gameId].includes(restoreValue)));
+    (target ?? statsContent.querySelector('[data-action="stats-tab"][aria-pressed="true"]'))?.focus({ preventScroll: true });
   }
-
-  return {
-    totalRounds,
-    players: [...byProfile.values()].sort((a, b) => {
-      if (a.fixed !== b.fixed) return a.fixed ? -1 : 1;
-      if (a.games !== b.games) return b.games - a.games;
-      return a.name.localeCompare(b.name, "de");
-    }),
-  };
-}
-
-function formatGameDate(value) {
-  const date = new Date(value);
-  return Number.isNaN(date.getTime()) ? "ohne Datum" : new Intl.DateTimeFormat("de-DE", { dateStyle: "medium" }).format(date);
-}
-
-function renderStatsDialog() {
-  const statistics = archiveStatistics();
-  const activePlayers = statistics.players.filter((entry) => entry.games > 0).length;
-  const rows = statistics.players.map((entry) => `
-    <tr class="${entry.games ? "" : "muted-row"}">
-      <td><strong>${escapeHtml(entry.name)}</strong>${entry.fixed ? "" : "<small>Gast</small>"}</td>
-      <td>${entry.games}</td>
-      <td>${entry.wins}</td>
-      <td>${entry.points}</td>
-      <td>${entry.games ? (entry.points / entry.games).toLocaleString("de-DE", { maximumFractionDigits: 1 }) : "–"}</td>
-      <td>${entry.rounds ? `${Math.round((entry.exactRounds / entry.rounds) * 100)} %` : "–"}</td>
-    </tr>`).join("");
-
-  const games = archivedGames.map((archivedGame, gameIndex) => {
-    const scoreboard = scoreboardForGame(archivedGame).sort((a, b) => b.score - a.score || a.seatIndex - b.seatIndex);
-    const bestScore = Math.max(...scoreboard.map((entry) => entry.score));
-    const winners = scoreboard.filter((entry) => entry.score === bestScore);
-    const winnerNames = winners.map((entry) => entry.name).join(" & ");
-    let previousScore = null;
-    let previousRank = 0;
-    const ranking = scoreboard.map((entry, index) => {
-      const rank = previousScore === entry.score ? previousRank : index + 1;
-      previousScore = entry.score;
-      previousRank = rank;
-      return `
-        <li class="archive-ranking-row ${rank === 1 ? "winner" : ""}">
-          <span><b>${rank}.</b> ${escapeHtml(entry.name)}</span>
-          <strong>${entry.score} Punkte</strong>
-        </li>`;
-    }).join("");
-    const gameNumber = archivedGames.length - gameIndex;
-    return `
-      <li class="archive-game">
-        <div class="archive-game-head">
-          <span class="archive-game-number">Spiel ${gameNumber}</span>
-          <small>${formatGameDate(archivedGame.finishedAt ?? archivedGame.updatedAt)}</small>
-        </div>
-        <strong class="archive-winner"><span aria-hidden="true">♛</span> ${escapeHtml(winnerNames)} ${winners.length === 1 ? "gewinnt" : "gewinnen"}</strong>
-        <small class="archive-game-meta">${scoreboard.length} Spieler · ${archivedGame.rounds.length} Runden</small>
-        <ol class="archive-ranking">${ranking}</ol>
-      </li>`;
-  }).join("");
-
-  statsContent.innerHTML = `
-    <div class="dialog-shell">
-      <div class="dialog-head">
-        <div><span class="eyebrow">Spielarchiv</span><h2 id="stats-title">Vergangene Spiele</h2></div>
-        <button class="icon-button" type="button" data-action="close-stats" aria-label="Statistik schließen">×</button>
-      </div>
-      <div class="dialog-content">
-        <div class="stats-summary">
-          <div class="preview-stat"><strong>${archivedGames.length}</strong><span>Spiele</span></div>
-          <div class="preview-stat"><strong>${activePlayers}</strong><span>Spieler</span></div>
-          <div class="preview-stat"><strong>${statistics.totalRounds}</strong><span>Runden</span></div>
-        </div>
-        <section class="archive-section">
-          <div class="archive-section-head"><h3>Abgeschlossene Partien</h3><small>Neueste zuerst</small></div>
-          ${games ? `<ol class="archive-list">${games}</ol>` : '<div class="empty-players">Noch keine Partie abgeschlossen.</div>'}
-        </section>
-        <section class="stats-section">
-          <h3>Gesamtstatistik</h3>
-          <div class="stats-table-wrap">
-            <table class="stats-table">
-              <thead><tr><th>Spieler</th><th>Sp.</th><th>Siege</th><th>Punkte</th><th>Ø</th><th>Treffer</th></tr></thead>
-              <tbody>${rows}</tbody>
-            </table>
-          </div>
-          <p class="scroll-hint">Auf kleinen Bildschirmen die Tabelle seitlich wischen.</p>
-        </section>
-      </div>
-      <div class="dialog-footer">
-        <button class="ghost-button" type="button" data-action="close-stats">Schließen</button>
-        <button class="primary-button" type="button" data-action="export-backup">Gesamtsicherung</button>
-      </div>
-    </div>`;
 }
 
 function openStats() {
+  statsTab = game ? "game" : "overall";
+  statsGameId = null;
+  statsPlayerId = null;
   renderStatsDialog();
   openDialog(statsDialog);
 }
@@ -1529,7 +1538,7 @@ function startGame() {
     persistGame();
     navigator.storage?.persist?.().catch(() => {});
     render();
-    announceCurrentBidder();
+    announceCurrentDealer();
     showToast(`Partie bis Runde ${selectedMaxCards} gestartet (${selectedRoundCount} Runden gesamt).`);
   } catch (error) {
     showToast(error.message);
@@ -1604,20 +1613,16 @@ function renderInlineBidPanel(round) {
   }).join("");
 
   return `
-    <section class="inline-bid-panel" aria-labelledby="inline-bid-title">
+    <section class="inline-bid-panel" aria-label="Stiche ansagen">
       <div class="inline-bid-head">
         <div>
           <span class="eyebrow">Ansage ${bidWizard.step + 1} von ${order.length}</span>
-          <h2 id="inline-bid-title">Stiche ansagen</h2>
         </div>
         <span class="inline-bid-round">${round.cards} ${pluralCards(round.cards)}</span>
       </div>
-      <div class="wizard-progress">${wizardProgress(order, round.bids, bidWizard.step)}</div>
-      <p class="inline-bid-explanation">Tragt die erwarteten Stiche der Reihe nach ein. Die Summe aller Ansagen darf nicht genau ${round.cards} ergeben.</p>
       <div class="inline-bid-player-row">
         <div>
-          <p class="wizard-question">Wie viele Stiche sagt diese Person an?</p>
-          <h3 class="wizard-player">${escapeHtml(player.name)}</h3>
+          <h2 class="wizard-player">${escapeHtml(player.name)}</h2>
         </div>
         <span class="inline-current-value">${Number.isInteger(selected) ? selected : "–"}<small>${selected === 1 ? "Stich" : "Stiche"}</small></span>
       </div>
@@ -1717,7 +1722,7 @@ function advanceRound() {
   persistGame();
   if (game.status === "finished") archiveCompletedGame(game);
   render();
-  if (game.status === "active") announceCurrentBidder();
+  if (game.status === "active") announceCurrentDealer();
   window.scrollTo({ top: 0, behavior: "smooth" });
 }
 
@@ -1797,6 +1802,7 @@ function exportGame() {
     exportedAt: new Date().toISOString(),
     activeGame: game,
     archivedGames,
+    deletedGames,
     setup: {
       players: setupPlayers,
       startingMixerName: setupStartingMixerName,
@@ -1819,14 +1825,7 @@ function exportGame() {
 }
 
 function mergeArchivedGames(incomingGames) {
-  const merged = new Map(archivedGames.map((entry) => [entry.gameId, entry]));
-  for (const incoming of incomingGames) {
-    const existing = merged.get(incoming.gameId);
-    if (!existing || String(incoming.updatedAt ?? "") >= String(existing.updatedAt ?? "")) {
-      merged.set(incoming.gameId, incoming);
-    }
-  }
-  archivedGames = [...merged.values()].sort((a, b) => String(b.finishedAt ?? b.updatedAt).localeCompare(String(a.finishedAt ?? a.updatedAt)));
+  archivedGames = mergeGameArchives(archivedGames, incomingGames);
   persistArchive();
 }
 
@@ -1838,11 +1837,13 @@ async function importGameFromFile(file) {
       const incomingActive = migrateGameRoster(parsed.activeGame);
       const incomingArchive = Array.isArray(parsed.archivedGames) ? parsed.archivedGames.map(migrateGameRoster) : [];
       if (incomingActive && !isGameShapeValid(incomingActive)) throw new Error("Die laufende Partie in der Sicherung ist ungültig.");
-      if (!incomingArchive.every((entry) => isGameShapeValid(entry) && entry.status === "finished")) throw new Error("Das Spielearchiv in der Sicherung ist ungültig.");
+      if (!incomingArchive.every((entry) => isGameShapeValid(entry) && ["finished", "abandoned"].includes(entry.status))) throw new Error("Das Spielearchiv in der Sicherung ist ungültig.");
       if (game && incomingActive && !window.confirm("Die aktuelle Partie durch die laufende Partie aus der Sicherung ersetzen?")) return;
 
+      mergeRemoteCollections({ deletedGames: parsed.deletedGames });
       mergeArchivedGames(incomingArchive);
-      if (incomingActive) {
+      if (incomingActive && !gameWasDeleted(incomingActive) && incomingActive.status !== "abandoned") {
+        archiveCurrentBeforeReplacement(incomingActive.gameId);
         game = incomingActive;
         if (!Number.isInteger(game.startingDealerIndex)) game.startingDealerIndex = game.rounds[0]?.dealerIndex ?? 0;
         persistGame();
@@ -1856,10 +1857,14 @@ async function importGameFromFile(file) {
         persistSetup();
       }
     } else if (isGameShapeValid(migratedStandalone)) {
-      if (migratedStandalone.status === "finished") {
+      if (gameWasDeleted(migratedStandalone)) {
+        throw new Error("Diese Partie wurde gelöscht und wird durch die Sicherung nicht erneut angelegt.");
+      }
+      if (["finished", "abandoned"].includes(migratedStandalone.status)) {
         archiveCompletedGame(migratedStandalone);
       } else {
         if (game && !window.confirm("Die aktuelle Partie durch die Sicherung ersetzen?")) return;
+        archiveCurrentBeforeReplacement(migratedStandalone.gameId);
         game = migratedStandalone;
         if (!Number.isInteger(game.startingDealerIndex)) game.startingDealerIndex = game.rounds[0]?.dealerIndex ?? 0;
         persistGame();
@@ -1894,8 +1899,33 @@ function resetToSetup(prefill = true) {
 }
 
 function requestNewGame() {
-  if (game?.status === "active" && !window.confirm("Die laufende Partie wirklich beenden? Eine exportierte Sicherung bleibt erhalten.")) return;
+  if (game?.status === "active" && !window.confirm("Die laufende Partie beenden? Alle bisherigen Eingaben bleiben als unvollständige Partie im Archiv erhalten.")) return;
+  archiveCurrentBeforeReplacement();
   resetToSetup(true);
+}
+
+function gameDeletionLabel(selectedGame) {
+  const timestamp = selectedGame.finishedAt ?? selectedGame.abandonedAt ?? selectedGame.createdAt;
+  const date = new Date(timestamp);
+  const dateLabel = Number.isNaN(date.getTime()) ? "ohne Datum" : new Intl.DateTimeFormat("de-DE", { dateStyle: "medium", timeStyle: "short" }).format(date);
+  return `Partie vom ${dateLabel} (${selectedGame.players.map((player) => player.name).join(", ")})`;
+}
+
+function deleteSelectedGame(selectedGame) {
+  const isCurrent = game?.gameId === selectedGame.gameId;
+  const question = `${gameDeletionLabel(selectedGame)} endgültig löschen? Alle Ergebnisse dieser Partie werden auf den verbundenen Geräten entfernt.${isCurrent ? " Die aktuelle Partie wird ebenfalls geschlossen." : ""}`;
+  if (!window.confirm(question)) return;
+  deletedGames = mergeDeletedGames(deletedGames, [{ gameId: selectedGame.gameId, deletedAt: Date.now() }]);
+  localStorage.setItem(DELETED_GAMES_KEY, JSON.stringify(deletedGames));
+  archivedGames = archivedGames.filter((entry) => entry.gameId !== selectedGame.gameId);
+  persistArchive();
+  if (isCurrent) resetToSetup(true);
+  statsGameId = null;
+  statsPlayerId = null;
+  statsTab = "archive";
+  renderStatsDialog("stats-tab", "archive");
+  queueOnlineSync(0);
+  showToast("Partie gelöscht.");
 }
 
 function lockApp() {
@@ -1912,6 +1942,8 @@ function lockApp() {
 }
 
 function startRematch() {
+  if (!game || game.status !== "finished") return;
+  archiveCompletedGame(game);
   const names = game.players.map((player) => player.name);
   const maxCards = game.maxCards ?? Math.max(...game.rounds.map((round) => round.cards));
   game = createGame(names, {
@@ -1922,7 +1954,7 @@ function startRematch() {
   });
   persistGame();
   render();
-  announceCurrentBidder();
+  announceCurrentDealer();
   window.scrollTo({ top: 0, behavior: "smooth" });
   showToast("Revanche ist bereit.");
 }
@@ -2140,6 +2172,45 @@ document.addEventListener("click", (event) => {
     case "open-stats":
       openStats();
       break;
+    case "stats-tab":
+      statsTab = ["game", "overall", "archive"].includes(button.dataset.tab) ? button.dataset.tab : "game";
+      renderStatsDialog("stats-tab", statsTab);
+      break;
+    case "stats-archive-game":
+      if (!archivedGames.some((entry) => entry.gameId === button.dataset.gameId)) break;
+      statsGameId = button.dataset.gameId;
+      statsPlayerId = null;
+      statsTab = "game";
+      renderStatsDialog("stats-tab", "game");
+      break;
+    case "stats-current":
+      statsGameId = null;
+      statsPlayerId = null;
+      statsTab = "game";
+      renderStatsDialog("stats-tab", "game");
+      break;
+    case "delete-archived-game": {
+      const selectedGame = archivedGames.find((entry) => entry.gameId === button.dataset.gameId);
+      if (selectedGame) deleteSelectedGame(selectedGame);
+      break;
+    }
+    case "delete-current-game":
+      if (game?.status === "active" && button.dataset.gameId === game.gameId) deleteSelectedGame(game);
+      else {
+        renderStatsDialog("stats-tab", "game");
+        showToast("Die angezeigte Partie hat sich geändert. Bitte erneut auswählen.");
+      }
+      break;
+    case "stats-player": {
+      const scrollTop = statsContent.querySelector(".dialog-content")?.scrollTop ?? 0;
+      const openPlayers = [...statsContent.querySelectorAll(".analysis-player")].map((entry) => entry.open);
+      statsPlayerId = statsPlayerId === button.dataset.playerId ? null : button.dataset.playerId;
+      renderStatsDialog();
+      statsContent.querySelectorAll(".analysis-player").forEach((entry, i) => { entry.open = openPlayers[i]; });
+      statsContent.querySelector(".dialog-content").scrollTop = scrollTop;
+      [...statsContent.querySelectorAll('[data-action="stats-player"]')].find((entry) => entry.dataset.playerId === button.dataset.playerId)?.focus({ preventScroll: true });
+      break;
+    }
     case "open-details":
       openDetailsDocument();
       break;

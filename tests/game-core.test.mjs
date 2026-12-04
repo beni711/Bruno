@@ -6,6 +6,7 @@ import {
   biddingOrderForRound,
   buildRoundSchedule,
   createGame,
+  isGameShapeValid,
   maxCardsForPlayers,
   penaltyPointsForRound,
   pointsForRound,
@@ -28,6 +29,8 @@ test("maximale Kartenanzahl folgt Deckgröße und Hauslimit", () => {
 test("Rundenfolge enthält den Höchstwert genau einmal", () => {
   assert.deepEqual(buildRoundSchedule(5), [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 10, 9, 8, 7, 6, 5, 4, 3, 2, 1]);
   assert.deepEqual(buildRoundSchedule(6), [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 9, 8, 7, 6, 5, 4, 3, 2, 1]);
+  assert.deepEqual(buildRoundSchedule(5, 8), [1, 2, 3, 4, 5, 6, 7, 8, 7, 6, 5, 4, 3, 2, 1]);
+  assert.throws(() => buildRoundSchedule(6, 11), /zwischen 1 und 10/);
 });
 
 test("Mischer rotiert und die Person danach beginnt die Ansage", () => {
@@ -52,7 +55,7 @@ test("Tatsächliche Ergebnisse müssen alle verfügbaren Stiche verteilen", () =
   assert.equal(validateTricks({ p1: 0, p2: 0 }, ids, 2).reason, "missing");
 });
 
-test("Sind alle Stiche verteilt, werden offene Ergebnisse automatisch 0", () => {
+test("Eindeutige offene Stichwerte werden automatisch ergänzt", () => {
   const ids = ["p1", "p2", "p3", "p4"];
   assert.deepEqual(autoFillRemainingTricks({ p1: 1, p2: 1 }, ids, 1, 2), {
     tricks: { p1: 1, p2: 1, p3: 0, p4: 0 },
@@ -61,6 +64,10 @@ test("Sind alle Stiche verteilt, werden offene Ergebnisse automatisch 0", () => 
   assert.deepEqual(autoFillRemainingTricks({ p1: 1 }, ids, 0, 2), {
     tricks: { p1: 1 },
     filledPlayerIds: [],
+  });
+  assert.deepEqual(autoFillRemainingTricks({ p1: 1, p2: 0, p3: 1 }, ids, 2, 4), {
+    tricks: { p1: 1, p2: 0, p3: 1, p4: 2 },
+    filledPlayerIds: ["p4"],
   });
 });
 
@@ -108,6 +115,14 @@ test("dauerhafte Spielerprofile werden in die Partie übernommen", () => {
     profileIds: ["fixed:beni", "fixed:kevin", "guest:gast"],
   });
   assert.deepEqual(game.players.map((player) => player.profileId), ["fixed:beni", "fixed:kevin", "guest:gast"]);
+});
+
+test("eine Partie kann mit einer gewählten höchsten Kartenrunde erstellt werden", () => {
+  const game = createGame(["Beni", "Kevin", "Max"], { gameId: "kurze-partie", maxCards: 7 });
+  assert.equal(game.maxCards, 7);
+  assert.equal(game.rounds.length, 13);
+  assert.deepEqual(game.rounds.map((round) => round.cards), [1, 2, 3, 4, 5, 6, 7, 6, 5, 4, 3, 2, 1]);
+  assert.equal(isGameShapeValid(game), true);
 });
 
 test("von Firebase entfernte leere Rundendaten werden beim Laden wiederhergestellt", () => {

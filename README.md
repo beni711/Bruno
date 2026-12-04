@@ -44,3 +44,21 @@ Der gesamte Ordner kann auf einem statischen HTTPS-Webspace wie GitHub Pages ver
 ## Datenschutz und Sicherung
 
 Spielstand, Spielernamen, Auswahl und Spielarchiv werden unter der Sitzung `111111` in der Firebase Realtime Database gespeichert. Eine lokale Kopie bleibt als Offline-Ausfallsicherung bestehen. Beim Laden auf einem neuen Gerät stellt die App von Firebase entfernte leere Rundendaten automatisch wieder her. Über **Menü → Gesamtsicherung exportieren** lassen sich laufende Partie, Spielarchiv und Spielerauswahl zusätzlich als JSON-Datei sichern und wieder importieren. Die empfohlenen Datenbankregeln stehen in `firebase-rules.json`.
+
+## Auswertungen (Version 1.9.0)
+
+Unter dem Punktestand und im Menü öffnet **Auswertungen** drei Ansichten:
+
+- **Partie:** Punkteverlauf mit hervorhebbaren Spielern, genaue Punktetabelle sowie persönliche Trefferquote, angesagte/gemachte Stiche, Abweichungen, Nullansagen, beste Treffer-Serie, beste/schlechteste Runde, Strafpunkte und Trefferquote je Kartenanzahl.
+- **Gesamt:** Vergleich aller abgeschlossenen Partien mit Siegen (auch geteilten), Siegquote, Trefferquote, Punkten pro Runde/Spiel und persönlichen Bestwerten.
+- **Archiv:** Getrennte Listen für unfertige und abgeschlossene Partien. Jede Partie zeigt alle Rundenergebnisse, einschließlich offener Ansagen und Stiche. Einzelne Testpartien können nach Bestätigung gelöscht werden.
+
+Ausgewertet werden ausschließlich vollständig gewertete Runden. Unfertige Runden verändern die Statistiken nicht. Treffer zählen unabhängig von zusätzlichen Strafen; die Punkte enthalten diese Strafen. Serien werden nicht über Partien hinweg verbunden. Alle Kennzahlen werden aus vorhandenen Spielständen berechnet; es gibt keine Änderung am gespeicherten Spielformat.
+
+Wird eine laufende Partie über „Neue Partie“ beendet, bleibt sie ab dieser Version als unfertig im Archiv erhalten. Unfertige Partien werden nicht in den Gesamtvergleich aufgenommen. Das Löschen bezieht sich immer auf die konkret ausgewählte Partie; Löschmarkierungen werden mit der gemeinsamen Sitzung synchronisiert, damit ältere Gerätestände die Partie nicht erneut einfügen. Bereits vor dieser Version verworfene und nicht gesicherte Partien lassen sich nicht nachträglich wiederherstellen.
+
+## Kompakte Ansage und Mischeransage
+
+Beim Spielstart, bei jeder nächsten Runde und bei einer Revanche wird der Name des aktuellen Mischers dreimal gesprochen. Maßgeblich ist der in der Runde hinterlegte Mischer, nicht die Person, die zuerst ansagt. Die bisherige Aussprache für Kevin bleibt erhalten. Beim Laden oder Synchronisieren wird die Ansage nicht wiederholt.
+
+Die Sticheingabe beginnt direkt mit Ansagenummer, Kartenanzahl und Spielername. Die zusätzliche Überschrift, der Fortschrittsbalken sowie die Erklärung und Frage oberhalb des Spielernamens entfallen. Zahlenauswahl, Spielerübersicht und der gesperrte Wert bei der letzten Ansage bleiben erhalten.

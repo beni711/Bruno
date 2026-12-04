@@ -1951,3 +1951,117 @@ dialog::backdrop {
     animation-iteration-count: 1 !important;
   }
 }
+
+/* Auswertungen */
+.analysis-tabs {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 4px;
+  margin: 0 20px 18px;
+  padding: 4px;
+  border-radius: 14px;
+  background: var(--surface-soft);
+}
+.analysis-tabs button {
+  min-height: 44px;
+  padding: 8px 4px;
+  border: 0;
+  border-radius: 10px;
+  color: var(--muted);
+  background: transparent;
+  font-weight: 750;
+  cursor: pointer;
+}
+.analysis-tabs button[aria-pressed="true"] { color: #fffdf8; background: var(--green); }
+.analysis-content { min-width: 0; }
+.analysis-heading { margin: 0 0 18px; }
+.analysis-heading h3 { margin: 5px 0 6px; font-size: 1.35rem; }
+.analysis-heading p, .analysis-note, .analysis-axis-label {
+  margin: 0 0 12px;
+  color: var(--muted);
+  font-size: .78rem;
+  line-height: 1.5;
+}
+.analysis-current-link { margin-bottom: 14px; }
+.analysis-summary, .analysis-metrics { display: grid; gap: 8px; margin: 0; }
+.analysis-summary { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+.analysis-metrics { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.analysis-metric { min-width: 0; padding: 12px; border-radius: 12px; background: var(--surface-soft); }
+.analysis-summary .analysis-metric { background: var(--mint); }
+.analysis-metric dt { color: var(--muted); font-size: .7rem; line-height: 1.4; }
+.analysis-metric dd { margin: 6px 0 0; color: var(--green); font-size: 1.15rem; font-weight: 850; }
+.analysis-metric small { display: block; margin-top: 5px; color: var(--muted); font-size: .65rem; font-weight: 500; line-height: 1.5; }
+.analysis-section { margin-top: 24px; }
+.analysis-section h3 { margin-bottom: 7px; font-size: 1.05rem; }
+.analysis-chart { padding: 6px 0; border: 1px solid var(--line); border-radius: 14px; background: #fff; }
+.analysis-chart svg { display: block; width: 100%; height: auto; overflow: visible; }
+.analysis-chart text { fill: var(--muted); font: 18px system-ui, sans-serif; }
+.chart-grid { stroke: #e8e7e2; stroke-width: 1; }
+.chart-zero { stroke: #a7b6ae; stroke-width: 1; stroke-dasharray: 4 4; }
+.chart-legend { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 10px; }
+.chart-legend button { display: flex; align-items: center; gap: 7px; min-height: 38px; max-width: 100%; padding: 7px 9px; border: 1px solid var(--line); border-radius: 10px; color: var(--ink); background: transparent; font-size: .75rem; overflow-wrap: anywhere; cursor: pointer; }
+.chart-legend button[aria-pressed="true"] { border-color: var(--player-color); box-shadow: inset 0 0 0 1px var(--player-color); background: #fff; }
+.chart-legend i { flex: 0 0 auto; width: 10px; height: 10px; border-radius: 50%; background: var(--player-color); }
+.analysis-axis-label { margin: 10px 0; font-size: .65rem; }
+.analysis-table-details > summary { padding: 10px 0; color: var(--green); font-size: .8rem; font-weight: 700; cursor: pointer; }
+.analysis-table-details .stats-table { min-width: 420px; }
+.stats-table caption { padding: 10px; text-align: left; color: var(--muted); background: var(--surface); font-size: .72rem; }
+.analysis-overall-table tbody th { color: var(--ink); font-size: .78rem; letter-spacing: 0; text-transform: none; }
+.analysis-player-list { display: grid; gap: 8px; }
+.analysis-player { min-width: 0; border: 1px solid var(--line); border-radius: 16px; background: var(--surface); }
+.analysis-player > summary { display: flex; align-items: center; gap: 12px; padding: 14px; cursor: pointer; list-style: none; }
+.analysis-player > summary::-webkit-details-marker { display: none; }
+.analysis-player > summary::after { content: "+"; flex: 0 0 auto; color: var(--green); font-size: 1.3rem; }
+.analysis-player[open] > summary::after { content: "−"; }
+.analysis-player-name { flex: 1; min-width: 0; overflow-wrap: anywhere; font-weight: 800; }
+.analysis-player-name small { display: block; margin-top: 4px; color: var(--muted); font-size: .65rem; font-weight: 500; line-height: 1.5; }
+.analysis-player-rate { color: var(--green); font-size: .85rem; font-weight: 850; white-space: nowrap; }
+.analysis-player-body { padding: 0 12px 14px; }
+.analysis-player-body h4 { margin: 20px 0 5px; font-size: .85rem; }
+.card-performance { display: grid; gap: 10px; }
+.card-performance-row { display: grid; grid-template-columns: 60px minmax(20px, 1fr) 55px 32px; align-items: center; gap: 7px; font-size: .7rem; }
+.card-performance-row strong, .card-performance-row small { text-align: right; }
+.card-performance-row small { color: var(--muted); }
+.hit-track { display: block; height: 7px; border-radius: 10px; background: var(--surface-soft); overflow: hidden; }
+.hit-track i { display: block; height: 100%; border-radius: inherit; background: var(--green-2); }
+.analysis-footnote { margin-top: 18px; }
+.analysis-empty { padding: 20px 16px; border-radius: 16px; background: var(--surface-soft); }
+.analysis-empty h3 { margin-bottom: 10px; }
+.analysis-empty p { margin: 0; color: var(--muted); font-size: .85rem; line-height: 1.6; }
+.archive-analysis-button { min-height: 42px; margin-top: 14px; font-size: .8rem; }
+.analysis-content .archive-ranking-row span, .analysis-content .archive-winner { overflow-wrap: anywhere; }
+.analysis-content .archive-ranking-row strong { flex-shrink: 0; }
+@media (max-width: 380px) {
+  .analysis-tabs { margin-left: 14px; margin-right: 14px; font-size: .85rem; }
+  .analysis-summary { grid-template-columns: minmax(0, 1fr); }
+  .analysis-summary .analysis-metric { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+  .analysis-summary .analysis-metric dd { margin: 0; }
+  .analysis-metric { padding: 10px; }
+  .analysis-player > summary { padding: 12px; gap: 8px; }
+  .card-performance-row { grid-template-columns: 51px minmax(12px, 1fr) 48px 28px; gap: 5px; font-size: .64rem; }
+}
+
+.game-status-badge { display: inline-flex; align-items: center; padding: 5px 8px; border-radius: 7px; font-size: .64rem; font-weight: 850; }
+.status-complete { color: var(--green); background: var(--mint); }
+.status-unfinished { color: #765112; background: var(--gold-soft); }
+.analysis-heading > .game-status-badge { margin-bottom: 6px; }
+.analysis-heading .unfinished-explanation { padding: 10px 12px; border-left: 3px solid var(--gold); background: var(--gold-soft); color: #765112; border-radius: 0 10px 10px 0; }
+.archive-unfinished { border: 1px solid #e3ce9e; background: #fcf6e8; }
+.archive-game-actions { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-top: 14px; }
+.archive-game-actions button { min-height: 44px; font-size: .8rem; }
+.analysis-delete-button { color: var(--red); }
+.analysis-delete-section { margin-top: 26px; padding-top: 18px; border-top: 1px solid var(--line); }
+.analysis-delete-section h3 { margin-bottom: 8px; font-size: .95rem; }
+.analysis-delete-section p { color: var(--muted); font-size: .75rem; line-height: 1.6; }
+.analysis-delete-section button { min-height: 44px; border-color: #d8baba; }
+.round-results-table { min-width: 100%; }
+.round-results-table th, .round-results-table td { min-width: 108px; padding: 12px 10px; text-align: center; }
+.round-results-table thead th { max-width: 140px; white-space: normal; overflow-wrap: anywhere; }
+.round-results-table th:first-child { position: sticky; left: 0; z-index: 1; min-width: 90px; background: var(--surface); box-shadow: 1px 0 0 var(--line); }
+.round-results-table tbody th { color: var(--ink); font-size: .85rem; letter-spacing: 0; text-transform: none; }
+.round-results-table th small { display: block; margin: 4px 0; color: var(--muted); font-size: .64rem; font-weight: 500; }
+.round-results-table td small { margin-top: 5px; }
+.round-status { display: inline-block; font-size: .6rem; font-weight: 600; }
+.round-results-table .round-incomplete, .round-results-table .round-incomplete th:first-child { background: var(--gold-soft); }
+.round-results-table .round-unstarted, .round-results-table .round-unstarted th:first-child { color: var(--muted); background: #f3f2ed; }
+.round-results-table .result-penalty { color: var(--red); }
